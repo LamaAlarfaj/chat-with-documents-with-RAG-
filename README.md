@@ -80,7 +80,7 @@ Before BM25 matching, Arabic text is normalized by removing diacritics, unifying
 |---|---|
 | Backend | Python, FastAPI |
 | RAG | LangChain, ChromaDB, BM25, PyMuPDF |
-| Models | OpenAI `gpt-4o`, `text-embedding-3-large` |
+| Models | OpenAI `gpt-4o`, `text-embedding-3-small` |
 | Frontend | HTML, CSS, JavaScript |
 | Deployment | Docker, Render |
 
