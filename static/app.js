@@ -243,7 +243,7 @@ async function ask() {
   q.dir = "auto";
   const row = el("div", "a working");
   const badge = el("img", "badge");
-  badge.src = "/static/badge.png";
+  badge.src = "/static/folder.png";
   badge.alt = "";
   const body = el("div");
   const status = el("p", "status", "Searching your documents");
