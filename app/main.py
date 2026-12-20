@@ -1,4 +1,4 @@
-"""FastAPI: الجلسات، الملفات، والشات."""
+"""FastAPI app: sessions, file uploads, and chat."""
 import json
 import logging
 import os
@@ -23,13 +23,13 @@ def env_int(name, default):
     return int(os.getenv(name) or default)
 
 
-MAX_FILE_MB = 20  # نفس الرقم مكتوب في static/app.js و index.html
+MAX_FILE_MB = 20  # Also hardcoded in static/app.js and static/index.html
 MAX_FILES = env_int("MAX_FILES", 10)
 MAX_SESSIONS = env_int("MAX_SESSIONS", 40)
 SESSION_MINUTES = env_int("SESSION_MINUTES", 60)
-# حدود تحمي رصيد OpenAI لأن الرابط عام
-QUESTIONS_PER_HOUR = env_int("QUESTIONS_PER_HOUR", 40)  # لكل زائر
-QUESTIONS_PER_DAY = env_int("QUESTIONS_PER_DAY", 300)  # لكل الموقع
+# Limits that protect the OpenAI budget, since the site is public
+QUESTIONS_PER_HOUR = env_int("QUESTIONS_PER_HOUR", 40)  # Per visitor
+QUESTIONS_PER_DAY = env_int("QUESTIONS_PER_DAY", 300)  # Whole site
 UPLOADS_PER_HOUR = env_int("UPLOADS_PER_HOUR", 40)
 UPLOADS_PER_DAY = env_int("UPLOADS_PER_DAY", 300)
 
@@ -40,7 +40,7 @@ hits_lock = threading.Lock()
 
 
 def take(checks):
-    """يسجل الطلب إذا كان ضمن كل الحدود، وإلا يرفضه."""
+    """Record the request if it is within every limit, otherwise reject it."""
     now = time.time()
     with hits_lock:
         for key, limit, window, message in checks:
@@ -77,7 +77,7 @@ def cleanup():
 @asynccontextmanager
 async def lifespan(app):
     if not os.getenv("OPENAI_API_KEY"):
-        raise RuntimeError("أضف OPENAI_API_KEY في ملف .env أو في إعدادات الاستضافة")
+        raise RuntimeError("Set OPENAI_API_KEY in the .env file or in your hosting settings")
     if not hasattr(app.state, "engine"):
         app.state.engine = Engine()
     threading.Thread(target=cleanup, daemon=True).start()
@@ -120,7 +120,7 @@ def create_session(request: Request):
     s = Session(request.app.state.engine)
     evicted = None
     with sessions_lock:
-        if len(sessions) >= MAX_SESSIONS:  # نحذف الأقدم استخداماً حتى لا تمتلئ الذاكرة
+        if len(sessions) >= MAX_SESSIONS:  # Evict the least recently used session to limit memory
             evicted = sessions.pop(min(sessions, key=lambda i: sessions[i].last_used))
         sessions[s.id] = s
     if evicted:

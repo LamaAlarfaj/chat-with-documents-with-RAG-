@@ -1,6 +1,6 @@
-"""خطوات النوتبوك rag_unified_final.ipynb كما هي، مع عزل ملفات كل جلسة ودعم لغتين معاً.
+"""RAG pipeline: ingestion, chunking, hybrid search, multi-query, RRF, and cited answers.
 
-كل جلسة لها collection مستقلة في Chroma داخل الذاكرة فقط (لا شيء يُحفظ على القرص).
+Each session has its own in-memory Chroma collection. Nothing is persisted to disk.
 """
 import os
 import re
@@ -28,10 +28,10 @@ from langchain_text_splitters import CharacterTextSplitter, RecursiveCharacterTe
 from pydantic import BaseModel
 
 load_dotenv()
-# strip: يحمي من مسافة زائدة بعد علامة = في ملف .env
+# strip: tolerate a stray space after "=" in the .env file
 os.environ["OPENAI_API_KEY"] = os.getenv("OPENAI_API_KEY", "").strip()
 
-# ---------------------------------------------------------------- الإعدادات
+# ---------------------------------------------------------------- Settings
 EMBED_MODEL = os.getenv("EMBED_MODEL", "text-embedding-3-small")
 LLM_MODEL = os.getenv("LLM_MODEL", "gpt-4o")
 
@@ -44,7 +44,7 @@ HYBRID_WEIGHTS = [0.7, 0.3]  # [vector, bm25]
 NUM_QUERIES = 3
 RRF_K = 60
 FINAL_TOP_N = 5
-HISTORY_MESSAGES = 12  # آخر 6 أسئلة وإجاباتها
+HISTORY_MESSAGES = 12  # Last 6 questions and their answers
 
 MAX_PAGES = int(os.getenv("MAX_PAGES", "500"))
 MAX_SUB_QUESTIONS = 4
@@ -52,11 +52,11 @@ MAX_TXT_CHARS = 1_500_000
 LANGUAGES = ("Arabic", "English")
 SOURCES_MARK = "@@SOURCES"
 
-_pdf_lock = threading.Lock()  # PyMuPDF لا يدعم التشغيل المتوازي
+_pdf_lock = threading.Lock()  # PyMuPDF is not thread-safe
 
 
 class UserError(Exception):
-    """خطأ رسالته آمنة للعرض على المستخدم."""
+    """An error whose message is safe to show to the user."""
 
 
 class QueryVariations(BaseModel):
@@ -83,7 +83,7 @@ def load_file(data: bytes, name: str) -> List[Document]:
         if len(docs) > MAX_PAGES:
             raise UserError(f"This PDF has {len(docs)} pages. The limit is {MAX_PAGES}.")
     else:
-        for encoding in ("utf-8-sig", "cp1256"):  # cp1256: ملفات ويندوز العربية القديمة
+        for encoding in ("utf-8-sig", "cp1256"):  # cp1256: older Arabic Windows files
             try:
                 text = data.decode(encoding)
                 break
@@ -96,7 +96,7 @@ def load_file(data: bytes, name: str) -> List[Document]:
         docs = [Document(page_content=text, metadata={})]
 
     for d in docs:
-        # NFKC: يحوّل أشكال الحروف العربية المعروضة إلى حروف عادية
+        # NFKC: convert Arabic presentation forms to standard letters
         d.page_content = unicodedata.normalize("NFKC", d.page_content)
     return docs
 
@@ -106,7 +106,7 @@ def split_documents(documents: List[Document]) -> List[Document]:
     chunks = CharacterTextSplitter(
         separator="\n", chunk_size=CHUNK_SIZE, chunk_overlap=CHUNK_OVERLAP
     ).split_documents(documents)
-    # نص بدون أسطر جديدة يطلع مقطعاً ضخماً، فنقسمه
+    # Text without line breaks produces oversized chunks, so split those further
     fallback = RecursiveCharacterTextSplitter(chunk_size=CHUNK_SIZE, chunk_overlap=CHUNK_OVERLAP)
     result = []
     for c in chunks:
@@ -115,7 +115,7 @@ def split_documents(documents: List[Document]) -> List[Document]:
 
 
 def normalize_tokens(text: str) -> List[str]:
-    text = re.sub(r"[\u064B-\u0652\u0640]", "", text)  # حذف التشكيل والتطويل
+    text = re.sub(r"[\u064B-\u0652\u0640]", "", text)  # Remove diacritics and tatweel
     text = re.sub("[إأآ]", "ا", text).replace("ة", "ه").replace("ى", "ي")
     tokens = re.findall(r"\w+", text.lower())
     return [t[2:] if t.startswith("ال") and len(t) > 4 else t for t in tokens]
@@ -144,10 +144,11 @@ def is_arabic(text: str) -> bool:
 
 
 class Engine:
-    """النماذج المشتركة بين كل الجلسات."""
+    """Models and clients shared by all sessions."""
 
     def __init__(self, llm=None, embeddings=None):
-        # المقاطع أقصر من حد النموذج أصلاً فلا نحتاج فحص الطول. chunk_size: عدد المقاطع في الطلب الواحد، حتى لا يتجاوز حد OpenAI مع الملفات الكبيرة
+        # Chunks are well under the model limit, so the length check is skipped.
+        # chunk_size: texts per request, to stay under the OpenAI limit on large files
         self.embeddings = embeddings or OpenAIEmbeddings(
             model=EMBED_MODEL, chunk_size=200, check_embedding_ctx_length=False)
         self.llm = llm or ChatOpenAI(model=LLM_MODEL, temperature=0, timeout=90)
@@ -176,7 +177,7 @@ class Session:
             collection_metadata={"hnsw:space": "cosine"},
         )
 
-    # ------------------------------------------------------------ الملفات
+    # ------------------------------------------------------------ Files
     def add_file(self, data: bytes, name: str, language: str) -> dict:
         docs = load_file(data, name)
         pages = len(docs) if name.lower().endswith(".pdf") else None
@@ -191,7 +192,7 @@ class Session:
                 meta["page"] = int(d.metadata["page"])
             d.metadata = meta
         chunks = split_documents(docs)
-        # الـ embeddings خارج القفل حتى لا تتعطل بقية طلبات الجلسة
+        # Embed outside the lock so other requests in the session are not blocked
         vectors = []
         texts = [c.page_content for c in chunks]
         for i in range(0, len(texts), 1000):
@@ -201,7 +202,7 @@ class Session:
         with self.lock:
             if self.closed:
                 raise UserError("This session has ended. Refresh the page.")
-            # رفع نفس الملف مرة ثانية يستبدل القديم
+            # Uploading the same file again replaces the old one
             for old in [f for f in self.files.values() if f["name"] == name and f["language"] == language]:
                 self.remove_file(old["id"])
             for i in range(0, len(chunks), 1000):
@@ -235,7 +236,7 @@ class Session:
 
     # ------------------------------------------------------------ 3 + 4. Hybrid Search
     def _build_retriever(self, language: str):
-        """Vector + BM25 لكل لغة على حدة."""
+        """Build the vector + BM25 retriever for one language."""
         self.retrievers.pop(language, None)
         stored = self.db.get(where={"language": language}, include=["documents", "metadatas"])
         if not stored["documents"]:
@@ -249,7 +250,7 @@ class Session:
         bm25.k = BM25_K
         self.retrievers[language] = EnsembleRetriever(retrievers=[vector, bm25], weights=HYBRID_WEIGHTS)
 
-    # ------------------------------------------------------------ 8. إعادة صياغة السؤال
+    # ------------------------------------------------------------ 8. History-aware rewriting
     def _rewrite(self, question: str, language: str, history) -> str:
         same_lang = is_arabic(question) == (language == "Arabic")
         if not history and same_lang:
@@ -286,7 +287,7 @@ Write all queries in {language}."""
 
         subs = self._decompose(self._rewrite(question, language, history), language)
         docs, seen = [], set()
-        # threads مستقلة حتى لا ينتظر الـ pool المشترك نفسه
+        # Separate threads, so the shared pool never waits on itself
         with ThreadPoolExecutor(max_workers=len(subs)) as pool:
             for fused in pool.map(for_sub, subs):
                 for d, _ in fused:
@@ -296,7 +297,7 @@ Write all queries in {language}."""
         return docs
 
     def retrieve(self, question: str, history) -> List[Document]:
-        """يبحث في كل لغة مرفوعة بالتوازي ثم يدمج النتائج بالتناوب."""
+        """Search each uploaded language in parallel, then interleave the results."""
         with self.lock:
             retrievers = dict(self.retrievers)
         jobs = [self.engine.pool.submit(self._retrieve_language, question, lang, r, history)
@@ -304,7 +305,7 @@ Write all queries in {language}."""
         results = [j.result() for j in jobs]
         return [d for group in zip_longest(*results) for d in group if d is not None]
 
-    # ------------------------------------------------------------ 7. الإجابة + المصادر
+    # ------------------------------------------------------------ 7. Answer and sources
     def ask(self, question: str) -> Iterator[dict]:
         with self.lock:
             history = self.history[-HISTORY_MESSAGES:]
@@ -330,7 +331,7 @@ Do not mention the bracketed labels inside the answer. After the answer, write a
         for part in self.engine.llm.stream(messages):
             full += part.content
             cut = full.find(SOURCES_MARK)
-            # نؤخر آخر الحروف احتياطاً حتى لا تظهر بداية العلامة للمستخدم
+            # Hold back the last characters so a partial marker is never shown
             end = cut if cut >= 0 else max(sent, len(full) - len(SOURCES_MARK))
             if end > sent:
                 yield {"type": "token", "text": full[sent:end]}
@@ -339,7 +340,7 @@ Do not mention the bracketed labels inside the answer. After the answer, write a
         if len(answer) > sent:
             yield {"type": "token", "text": answer[sent:]}
 
-        # نعرض فقط المصادر الموجودة فعلاً في المقاطع المسترجعة
+        # Show only sources that match chunks actually retrieved
         sources = [{"name": d.metadata["file_name"], "page": d.metadata["page"] + 1 if "page" in d.metadata else None}
                    for label, d in labels.items() if f"[{label}]" in tail or label in map(str.strip, tail.splitlines())]
         with self.lock:

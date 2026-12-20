@@ -1,4 +1,4 @@
-// كل الحالة هنا في الذاكرة فقط، لذلك تحديث الصفحة يمسح الملفات والمحادثة.
+// All state lives in memory, so refreshing the page clears the files and chat.
 const $ = (id) => document.getElementById(id);
 const el = (tag, cls, text) => {
   const n = document.createElement(tag);
@@ -13,7 +13,7 @@ let sessionId = null;
 let uploading = 0;
 let controller = null;
 
-/* ---------- الجلسة ---------- */
+/* ---------- Session ---------- */
 function ensureSession() {
   sessionPromise ??= fetch("/api/session", { method: "POST" })
     .then(async (r) => {
@@ -50,13 +50,13 @@ async function api(path, options = {}) {
   throw new Error(await detail(r));
 }
 
-// عند تحديث الصفحة أو إغلاقها نحذف الملفات من السيرفر فوراً
+// Delete the files from the server as soon as the page is refreshed or closed
 addEventListener("pagehide", () => {
   if (sessionId) fetch("/api/session", { method: "DELETE", headers: { "X-Session-Id": sessionId }, keepalive: true });
 });
 addEventListener("pageshow", (e) => { if (e.persisted) location.reload(); });
 
-/* ---------- التنقل والثيم ---------- */
+/* ---------- Navigation and theme ---------- */
 function route() {
   const onFiles = location.hash === "#files";
   $("files").hidden = !onFiles;
@@ -85,7 +85,7 @@ $("theme").onclick = () => {
   try { localStorage.setItem("theme", next); } catch {}
 };
 
-/* ---------- قائمة الملفات ---------- */
+/* ---------- File list ---------- */
 function formatSize(bytes) {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 ** 2) return `${Math.round(bytes / 1024)} KB`;
@@ -121,7 +121,7 @@ function renderFiles() {
   $("files-empty").hidden = files.size > 0;
 }
 
-/* ---------- الرفع ---------- */
+/* ---------- Upload ---------- */
 const dialog = $("upload");
 function openUpload() {
   if (!uploading) $("queue").replaceChildren();
@@ -156,7 +156,7 @@ async function uploadOne(file, language) {
     body.append("language", language);
     const info = await (await api("/api/files", { method: "POST", body })).json();
     for (const f of files.values()) {
-      if (f.name === info.name && f.language === info.language) files.delete(f.id); // استبدال
+      if (f.name === info.name && f.language === info.language) files.delete(f.id); // Replaced by the new upload
     }
     files.set(info.id, info);
     renderFiles();
@@ -171,7 +171,7 @@ async function uploadOne(file, language) {
 }
 
 async function uploadAll(list, language) {
-  for (const f of [...list]) await uploadOne(f, language); // واحد واحد حتى لا نضغط السيرفر
+  for (const f of [...list]) await uploadOne(f, language); // One at a time to keep server load low
 }
 
 for (const drop of document.querySelectorAll(".drop")) {
@@ -185,11 +185,11 @@ for (const drop of document.querySelectorAll(".drop")) {
     uploadAll(e.dataTransfer.files, drop.dataset.language);
   };
 }
-// إفلات ملف خارج الخانتين لا يفتحه في المتصفح
+// Stop the browser from opening files dropped outside the two boxes
 addEventListener("dragover", (e) => e.preventDefault());
 addEventListener("drop", (e) => e.preventDefault());
 
-/* ---------- الشات ---------- */
+/* ---------- Chat ---------- */
 const input = $("question");
 const thread = $("thread");
 
@@ -230,7 +230,7 @@ const nearBottom = () => thread.scrollHeight - thread.scrollTop - thread.clientH
 async function ask() {
   const question = input.value.trim();
   if (!question) return;
-  if (!files.size) return openUpload(); // السؤال يبقى مكتوباً
+  if (!files.size) return openUpload(); // Keeps the typed question
 
   $("hero").hidden = true;
   thread.hidden = false;

@@ -2,7 +2,7 @@
 @font-face { font-family: Cairo; src: url(fonts/cairo-arabic-wght-normal.woff2) format("woff2"); font-weight: 200 1000; font-display: swap;
   unicode-range: U+0600-06FF, U+0750-077F, U+0870-088E, U+0890-0891, U+0897-08E1, U+08E3-08FF, U+200C-200E, U+2010-2011, U+204F, U+2E41, U+FB50-FDFF, U+FE70-FEFC; }
 
-/* حجم الموقع كله: 1 = الحجم الأصلي، .8 = أصغر 20% */
+/* Overall UI scale: 1 = original size, .8 = 20% smaller */
 :root {
   --scale: .8;
   color-scheme: dark;
@@ -45,10 +45,10 @@ button { border: 0; background: none; cursor: pointer; }
 svg { width: 1.625rem; height: 1.625rem; fill: none; stroke: currentColor; stroke-width: 1.35; stroke-linecap: round; stroke-linejoin: round; display: block; }
 :focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; }
 
-/* الخلفية تدرجات SVG مرسومة بالكود في index.html، واللايت يعكس ألوانها */
+/* The background is inline SVG gradients in index.html; light mode inverts them */
 .backdrop { position: fixed; stroke: none; inset: 0; width: 100%; height: 100%; filter: var(--backdrop-filter); }
 
-/* ---------- الشريط الجانبي ---------- */
+/* ---------- Sidebar ---------- */
 .rail { position: fixed; z-index: 2; inset: 1rem auto 1rem 1rem; width: 5rem; padding: .625rem; display: flex; flex-direction: column; gap: .875rem;
   background: var(--panel); border: 1px solid var(--panel-edge); border-radius: 1.125rem; }
 .rail-btn { width: 3.625rem; height: 3.625rem; display: grid; place-items: center; border-radius: 1.0625rem; }
@@ -59,7 +59,7 @@ svg { width: 1.625rem; height: 1.625rem; fill: none; stroke: currentColor; strok
 
 .view { position: fixed; inset: 0 0 0 6rem; }
 
-/* ---------- الشات ---------- */
+/* ---------- Chat ---------- */
 #chat { display: flex; flex-direction: column; align-items: center; }
 .hero { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; padding-top: 2.5rem; }
 .hero .badge { width: clamp(11.25rem, calc(28vh * var(--scale)), 17.5rem); height: auto; }
@@ -100,7 +100,7 @@ svg { width: 1.625rem; height: 1.625rem; fill: none; stroke: currentColor; strok
 .sources span { flex: none; color: var(--ink-soft); }
 .error { color: var(--error); }
 
-/* ---------- الملفات ---------- */
+/* ---------- Files ---------- */
 #files { overflow-y: auto; }
 .files-inner { max-width: 50rem; margin: 0 auto; padding: 4rem 1.5rem 2.5rem; }
 .files-head { display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin-bottom: 1.75rem; }
@@ -117,7 +117,7 @@ h2 { font-size: 1.875rem; font-weight: 700; line-height: 1.2; }
 .files-empty { padding: 2.75rem 1.5rem; text-align: center; background: var(--panel); border: 1px solid var(--panel-edge); border-radius: 1.125rem; }
 .files-note { margin-top: 1.125rem; font-size: max(12px, .9375rem); color: var(--ink-soft); }
 
-/* ---------- نافذة الرفع ---------- */
+/* ---------- Upload dialog ---------- */
 dialog { margin: auto; width: min(35rem, calc(100% - 2rem)); max-height: calc(100% - 2rem); padding: 1.375rem; color: var(--ink); background: var(--panel); border: 1px solid var(--panel-edge); border-radius: 1.375rem; }
 dialog::backdrop { background: rgb(0 0 0 / .6); }
 .dialog-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 1rem; }
@@ -140,7 +140,7 @@ dialog h2 { font-size: 1.375rem; }
 #upload-done { width: 100%; margin-top: .75rem; }
 
 @media (max-width: 640px) {
-  :root { --scale: 1; }  /* الجوال يبقى بالحجم الأصلي حتى تسهل الكتابة والضغط */
+  :root { --scale: 1; }  /* Phones keep the original size for easier typing and tapping */
   .rail { inset: .75rem .75rem auto; width: auto; flex-direction: row; padding: .375rem; }
   .rail-btn { width: 2.875rem; height: 2.875rem; border-radius: .8125rem; }
   .rail-end { margin: 0 0 0 auto; }
