@@ -79,8 +79,4 @@ app/main.py   API, sessions, and usage limits
 static/       Web interface
 ```
 
-## Credits
 
-The retrieval pipeline builds on techniques from the `rag-for-beginners` repository.
-
-Built by [Lama Alarfaj](https://github.com/LamaAlarfaj).
