@@ -1,6 +1,8 @@
 # Chat with Documents
 
-Ask questions about your own PDF and TXT files, in Arabic or English, and get answers that cite the file and page they came from.
+A bilingual RAG (Retrieval-Augmented Generation) chatbot that answers questions from your own PDF and TXT files in Arabic or English, including large documents of up to 500 pages each, and cites the source file and page number for each answer.
+
+It combines vector search, BM25 keyword matching, multi-query retrieval, and Reciprocal Rank Fusion to find relevant passages even when the question is worded differently from the document.
 
 ### [Live demo](https://ask-docs-2hgz.onrender.com/)
 
