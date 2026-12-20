@@ -1,4 +1,4 @@
-# Chat with Documents
+# Chat with Documents using RAG (Retrieval-Augmented Generation)
 
 A bilingual RAG (Retrieval-Augmented Generation) chatbot that answers questions from your own PDF and TXT files in Arabic or English, including large documents of up to 500 pages each, and cites the source file and page number for each answer.
 
