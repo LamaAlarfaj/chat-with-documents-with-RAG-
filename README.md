@@ -17,13 +17,60 @@ The demo runs on a free server that sleeps when idle, so the first load can take
 - **File management:** view uploaded files with their page count and size, or delete them.
 - **Light and dark mode.**
 
-## How it works
+## How the RAG pipeline works
 
-1. **Ingest:** text is extracted page by page, normalized for Arabic, split into chunks, and embedded into ChromaDB.
-2. **Understand the question:** it is rewritten as a standalone question in the language of the files, then split if it asks several things.
-3. **Retrieve:** several phrasings of each question run through hybrid search, which combines vector similarity with BM25 keyword matching.
-4. **Rank:** Reciprocal Rank Fusion merges the results and keeps the best chunks.
-5. **Answer:** GPT-4o answers from those chunks only. Cited sources are checked against the retrieved chunks before they are shown.
+```mermaid
+flowchart TD
+    subgraph Indexing
+        A[PDF or TXT file] --> B[Extract text page by page]
+        B --> C[Normalize Arabic letter forms]
+        C --> D[Split into chunks]
+        D --> E[(ChromaDB vectors)]
+        D --> F[(BM25 keyword index)]
+    end
+    subgraph Answering
+        Q[User question] --> R[Rewrite as a standalone question]
+        R --> S[Split into sub-questions]
+        S --> V[Generate 3 variations of each]
+        V --> H[Hybrid search]
+        H --> X[Reciprocal Rank Fusion]
+        X --> G[GPT-4o writes the answer]
+        G --> Z[Answer with file and page sources]
+    end
+    E --> H
+    F --> H
+```
+
+### Indexing
+
+**1. Ingestion.** PyMuPDF reads PDFs one page at a time, so every piece of text keeps its page number for citations. Unicode NFKC normalization then converts Arabic presentation forms, which many PDFs use, into standard letters that can be searched.
+
+**2. Chunking.** Each page is split on line breaks into chunks of about 1,000 characters with up to 200 characters of overlap. The overlap keeps a sentence near a boundary from losing its context. Splitting happens within pages, so a chunk always belongs to exactly one page.
+
+**3. Embedding.** Chunks are embedded with `text-embedding-3-small` and stored in ChromaDB using cosine similarity. Arabic and English files are indexed and searched separately.
+
+### Answering
+
+**4. History-aware rewriting.** A follow-up such as "what about part-time staff?" means nothing to a search engine on its own. The model uses the chat history to rewrite it as a standalone question, in the language of the files being searched.
+
+**5. Question decomposition.** A question that covers several topics is split into up to four sub-questions, so each topic gets its own search.
+
+**6. Multi-query retrieval.** The model writes three alternative phrasings of each sub-question. Together with the original, that makes four searches, which helps when the document uses different wording from the user.
+
+**7. Hybrid search.** Every phrasing runs through two retrievers:
+
+| Retriever | Good at | Weight | Results |
+|---|---|---|---|
+| Vector similarity | Meaning and paraphrases | 0.7 | Top 5 with a score of at least 0.2 |
+| BM25 | Exact terms, names, and numbers | 0.3 | Top 5 |
+
+Before BM25 matching, Arabic text is normalized by removing diacritics, unifying letter variants (`أ إ آ` to `ا`, `ة` to `ه`, `ى` to `ي`), and dropping the prefix `ال`. This lets `الإجازة` match `اجازه`.
+
+**8. Reciprocal Rank Fusion.** The ranked lists from all phrasings are merged. Each chunk scores the sum of `1 / (60 + rank)` over the lists it appears in, so chunks that rank well repeatedly rise to the top. The best five are kept for each sub-question in each language.
+
+**9. Grounded answer.** GPT-4o, at temperature 0, receives the chunks labeled with their file and page. It is told to use only that information, to answer in the language of the question, and to say so when the answer is not in the documents.
+
+**10. Source check.** The model lists the sources it used, and the app shows only those that match chunks it actually retrieved. A made-up file or page is never displayed.
 
 ## Tech stack
 
